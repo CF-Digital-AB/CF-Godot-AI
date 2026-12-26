@@ -229,6 +229,7 @@ GDScriptFunction::GDScriptFunction() {
 
 GDScriptFunction::~GDScriptFunction() {
 	get_script()->member_functions.erase(name);
+	GDScript::invalidate_method_resolution(); // Caches may still point to this function.
 
 	for (int i = 0; i < lambdas.size(); i++) {
 		memdelete(lambdas[i]);

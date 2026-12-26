@@ -589,6 +589,7 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
 				base_cache->inheriters_cache.clear(); // to prevent future stackoverflows
 				base_cache.unref();
 				base.unref();
+				invalidate_method_resolution();
 				ERR_FAIL_V_MSG(false, "Cyclic inheritance in script class.");
 			}
 		}
@@ -805,6 +806,7 @@ Error GDScript::reload(bool p_keep_state) {
 #endif
 
 	valid = false;
+	invalidate_method_resolution();
 	GDScriptParser parser;
 	Error err;
 	if (!binary_tokens.is_empty()) {
@@ -1326,6 +1328,9 @@ void GDScript::get_script_signal_list(List<MethodInfo> *r_signals) const {
 	_get_script_signal_list(r_signals, true);
 }
 
+SafeNumeric<uint32_t> GDScript::method_resolution_epoch;
+SafeNumeric<uint32_t> GDScript::last_method_resolution_id;
+
 GDScript::GDScript() :
 		script_list(this) {
 	{
@@ -1466,6 +1471,7 @@ void GDScript::clear() {
 		functions_to_clear.insert(E.value);
 	}
 	member_functions.clear();
+	invalidate_method_resolution();
 	_get_function = nullptr;
 	_set_function = nullptr;
 
@@ -1511,6 +1517,7 @@ void GDScript::clear() {
 	base_cache = Ref<GDScript>();
 #endif
 	base = Ref<GDScript>();
+	invalidate_method_resolution();
 
 	cancel_pending_functions(false);
 
@@ -1961,14 +1968,9 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
 		// Call implicit ready first, including for the super classes recursively.
 		_call_implicit_ready_recursively(sptr);
 	}
-	while (sptr) {
-		if (likely(sptr->valid)) {
-			HashMap<StringName, GDScriptFunction *>::Iterator E = sptr->member_functions.find(p_method);
-			if (E) {
-				return E->value->call(this, p_args, p_argcount, r_error);
-			}
-		}
-		sptr = sptr->base.ptr();
+	GDScriptFunction *func = sptr->resolve_method(p_method);
+	if (func) {
+		return func->call(this, p_args, p_argcount, r_error);
 	}
 
 	r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;

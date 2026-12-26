@@ -95,7 +95,7 @@ class GDScript : public Script {
 	Vector<Variant> static_variables; // Static variable values.
 
 	HashMap<StringName, Variant> constants;
-	HashMap<StringName, GDScriptFunction *> member_functions;
+	HashMap<StringName, GDScriptFunction *> member_functions; // Call `invalidate_method_resolution()` after changing this.
 	HashMap<StringName, Ref<GDScript>> subclasses;
 	HashMap<StringName, MethodInfo> _signals;
 	Dictionary rpc_config;
@@ -108,6 +108,10 @@ public:
 
 private:
 	HashMap<GDScriptFunction *, LambdaInfo> lambda_info;
+
+	static SafeNumeric<uint32_t> method_resolution_epoch;
+	static SafeNumeric<uint32_t> last_method_resolution_id;
+	const uint32_t method_resolution_id = last_method_resolution_id.increment(); // Unlike the address, never reused.
 
 public:
 	class UpdatableFuncPtr {
@@ -264,6 +268,29 @@ public:
 	bool is_tool() const override { return tool; }
 	bool is_abstract() const override { return _is_abstract; }
 	Ref<GDScript> get_base() const;
+
+	// Must be called whenever a method name could start to resolve to a different function, in any script.
+	// That is when `member_functions`, `base` or `valid` changes.
+	static void invalidate_method_resolution() { method_resolution_epoch.increment(); }
+
+	// As long as this returns the same value, method names resolve to the same functions. Always even, never 0,
+	// and unique to this script.
+	_FORCE_INLINE_ uint64_t get_method_resolution_version() const {
+		return (uint64_t(method_resolution_epoch.get()) << 32) | (uint64_t(method_resolution_id) << 1);
+	}
+
+	// Finds the function that is called for a method name, including inherited ones.
+	_FORCE_INLINE_ GDScriptFunction *resolve_method(const StringName &p_method) const {
+		for (const GDScript *sptr = this; sptr; sptr = sptr->base.ptr()) {
+			if (likely(sptr->valid)) {
+				HashMap<StringName, GDScriptFunction *>::ConstIterator E = sptr->member_functions.find(p_method);
+				if (E) {
+					return E->value;
+				}
+			}
+		}
+		return nullptr;
+	}
 
 	const HashMap<StringName, MemberInfo> &debug_get_member_indices() const { return member_indices; }
 	const HashMap<StringName, GDScriptFunction *> &debug_get_member_functions() const; //this is debug only

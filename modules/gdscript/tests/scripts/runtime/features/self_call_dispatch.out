@@ -1,0 +1,39 @@
+GDTEST_OK
+Base 0
+ChildA 0
+ChildB 100
+GrandChild (ChildB) 100
+Base 1
+ChildA 1
+ChildB 101
+GrandChild (ChildB) 101
+float 1.0
+float 1.5
+true [1, 2]
+StringName text
+Nil <null>
+int 1
+22 6 6
+1 []
+1 [2, "3"]
+float 1.0
+float 1.5
+true [1, 2]
+StringName text
+Nil <null>
+int 1
+22 6 6
+1 []
+1 [2, "3"]
+50
+Ready: 1
+Ready: 2
+11
+true
+22
+base base
+true
+inheriting inheriting
+true
+base base
+true

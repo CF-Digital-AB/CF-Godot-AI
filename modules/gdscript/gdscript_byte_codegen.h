@@ -76,6 +76,7 @@ class GDScriptByteCodeGenerator : public GDScriptCodeGenerator {
 	};
 
 	bool ended = false;
+	bool has_self_calls = false;
 	GDScriptFunction *function = nullptr;
 
 	Vector<int> opcodes;

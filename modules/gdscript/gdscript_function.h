@@ -40,8 +40,11 @@
 #include "core/variant/container_type_validate.h"
 #include "core/variant/variant.h"
 
+#include <atomic>
+
 class GDScriptInstance;
 class GDScript;
+class GDScriptFunction;
 
 class GDScriptDataType {
 public:
@@ -148,6 +151,42 @@ public:
 	}
 
 	~GDScriptDataType() {}
+};
+
+// Remembers which function a method name resolves to when called on `self`.
+//
+// Entries are keyed by `GDScript::get_method_resolution_version()`. The same `GDScriptFunction` can run on several
+// threads at once, and on instances of different (inheriting) scripts, so this must be safe to read while it is written:
+// - The stored version only ever increases, so a reader seeing the same version before and after loading the function
+//   knows that they belong together.
+// - Instances of several scripts sharing a function can't keep evicting each other. The newest script gets the entry,
+//   the others look the method up as usual.
+class GDScriptSelfCallCache {
+	static constexpr uint64_t WRITING = 1; // Versions are always even.
+
+	std::atomic<uint64_t> version{ 0 };
+	std::atomic<GDScriptFunction *> function{ nullptr };
+
+public:
+	_FORCE_INLINE_ GDScriptFunction *get(uint64_t p_version) const {
+		if (unlikely(version.load(std::memory_order_acquire) != p_version)) {
+			return nullptr;
+		}
+		GDScriptFunction *ret = function.load(std::memory_order_acquire);
+		return likely(version.load(std::memory_order_relaxed) == p_version) ? ret : nullptr;
+	}
+
+	void set(uint64_t p_version, GDScriptFunction *p_function) {
+		uint64_t current = version.load(std::memory_order_relaxed);
+		if ((current & WRITING) || current >= p_version) {
+			return;
+		}
+		if (!version.compare_exchange_strong(current, p_version | WRITING, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+			return; // Another thread got here first.
+		}
+		function.store(p_function, std::memory_order_release);
+		version.store(p_version, std::memory_order_release);
+	}
 };
 
 class GDScriptFunction {
@@ -350,6 +389,9 @@ private:
 	StringName source;
 	bool _static = false;
 	Vector<GDScriptDataType> argument_types;
+	// Allows checking most arguments with a single comparison. `NIL` if any value is accepted,
+	// `VARIANT_MAX` if a full check against `argument_types` is needed even when the `Variant::Type` matches.
+	TightLocalVector<Variant::Type> argument_simple_types;
 	// NOTE: This is the expected return type, but coroutines can actually return a `GDScriptFunctionState` object.
 	// In VM it is currently only used to return a default value on error (as a fallback).
 	GDScriptDataType return_type;
@@ -367,6 +409,8 @@ private:
 	mutable Variant nil;
 	TightLocalVector<Pair<int, Variant::Type>> temporary_slots;
 	List<StackDebug> stack_debug;
+
+	mutable TightLocalVector<GDScriptSelfCallCache> self_call_caches; // Same indices as `global_names`. Empty if there are no calls on `self`.
 
 	Vector<int> code;
 	Vector<int> default_arguments;
@@ -495,6 +539,11 @@ public:
 	StringName get_global_name(int p_idx) const;
 	const ContainerType &get_container_type(int p_idx) const;
 
+private:
+	GDScriptFunction *_resolve_self_call(const Variant *p_self, GDScriptInstance *p_instance, int p_name_idx) const;
+	static Variant _call_self_target(GDScriptFunction *p_target, GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err);
+
+public:
 	Variant call(GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err, CallState *p_state = nullptr);
 	void debug_get_stack_member_state(int p_line, List<Pair<StringName, int>> *r_stackvars) const;
 

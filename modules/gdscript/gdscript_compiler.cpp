@@ -2538,6 +2538,7 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
 
 	if (!is_implicit_initializer && !is_implicit_ready && !p_for_lambda) {
 		p_script->member_functions[func_name] = gd_function;
+		GDScript::invalidate_method_resolution(); // This may shadow an inherited function.
 
 		if (!is_static) {
 			// Cache for fast access.
@@ -2745,6 +2746,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 		member_functions.insert(E.key, E.value);
 	}
 	p_script->member_functions.clear();
+	GDScript::invalidate_method_resolution();
 	for (const KeyValue<StringName, GDScriptFunction *> &E : member_functions) {
 		memdelete(E.value);
 	}
@@ -2837,6 +2839,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 			}
 
 			p_script->base = base;
+			GDScript::invalidate_method_resolution();
 			p_script->member_indices = base->member_indices;
 		} break;
 		default: {
@@ -3107,6 +3110,7 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 #endif // DEBUG_ENABLED
 
 	p_script->valid = true;
+	GDScript::invalidate_method_resolution();
 	return OK;
 }
 

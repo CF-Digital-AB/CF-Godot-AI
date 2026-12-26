@@ -454,6 +454,47 @@ void (*type_init_function_table[])(Variant *) = {
 #define METHOD_CALL_ON_NULL_VALUE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a null value."
 #define METHOD_CALL_ON_FREED_INSTANCE_ERROR(method_pointer) "Cannot call method '" + (method_pointer)->get_name() + "' on a previously freed instance."
 
+// Finds the script function that `p_self.method()` calls, if it's safe to call it directly instead of through
+// `Object::callp()`. Returns `nullptr` if the regular way has to be used, which also takes care of reporting errors.
+_FORCE_INLINE_ GDScriptFunction *GDScriptFunction::_resolve_self_call(const Variant *p_self, GDScriptInstance *p_instance, int p_name_idx) const {
+#ifdef DEBUG_ENABLED
+	// Same as in `Variant::callp()`, `self` may have been freed.
+	const Object *self = EngineDebugger::is_active() ? p_self->get_validated_object() : *VariantInternal::get_object(p_self);
+#else
+	const Object *self = *VariantInternal::get_object(p_self);
+#endif
+	if (unlikely(!self || self->get_script_instance() != p_instance)) {
+		return nullptr; // The script was changed or removed while this function is running.
+	}
+
+	const GDScript *script = p_instance->script.ptr();
+	GDScriptSelfCallCache &cache = self_call_caches.ptr()[p_name_idx];
+
+	// Must be read before looking up the method, so an outdated result can't be stored as if it was current.
+	const uint64_t version = script->get_method_resolution_version();
+	GDScriptFunction *func = cache.get(version);
+	if (likely(func)) {
+		return func;
+	}
+
+	const StringName &method = _global_names_ptr[p_name_idx];
+	if (method == SceneStringName(_ready) || method == CoreStringName(free_)) {
+		return nullptr; // These do more than calling the function.
+	}
+	func = script->resolve_method(method);
+	if (func) {
+		cache.set(version, func);
+	}
+	return func;
+}
+
+_FORCE_INLINE_ Variant GDScriptFunction::_call_self_target(GDScriptFunction *p_target, GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err) {
+#ifdef DEBUG_ENABLED
+	_ObjectDebugLock debug_lock(p_instance->owner); // Same as in `Object::callp()`.
+#endif
+	return p_target->call(p_instance, p_args, p_argcount, r_err);
+}
+
 Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_args, int p_argcount, Callable::CallError &r_err, CallState *p_state) {
 	GodotProfileZoneScript(this, source, name, name, _initial_line);
 
@@ -536,8 +577,10 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 		stack = (Variant *)aptr;
 
 		const int non_vararg_arg_count = MIN(p_argcount, _argument_count);
+		const Variant::Type *argument_simple_types_ptr = argument_simple_types.ptr();
 		for (int i = 0; i < non_vararg_arg_count; i++) {
-			if (!argument_types[i].has_type()) {
+			const Variant::Type simple_type = argument_simple_types_ptr[i];
+			if (likely(simple_type == Variant::NIL || simple_type == p_args[i]->get_type())) {
 				memnew_placement(&stack[i + FIXED_ADDRESSES_MAX], Variant(*p_args[i]));
 				continue;
 			}
@@ -1887,12 +1930,21 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				Object *base_obj = nullptr;
 #endif
 
+				GDScriptFunction *self_call_target = nullptr;
+				if (base == &stack[ADDR_STACK_SELF] && p_instance && !self_call_caches.is_empty()) {
+					self_call_target = _resolve_self_call(base, p_instance, methodname_idx);
+				}
+
 				Variant temp_ret;
 				Callable::CallError err;
 				if (call_ret) {
 					GET_INSTRUCTION_ARG(ret, argc + 1);
-					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
-					*ret = temp_ret;
+					if (self_call_target) {
+						*ret = _call_self_target(self_call_target, p_instance, (const Variant **)argptrs, argc, err);
+					} else {
+						base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+						*ret = temp_ret;
+					}
 #ifdef DEBUG_ENABLED
 					if (ret->get_type() == Variant::NIL) {
 						if (base_type == Variant::OBJECT) {
@@ -1925,6 +1977,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 						}
 					}
 #endif
+				} else if (self_call_target) {
+					_call_self_target(self_call_target, p_instance, (const Variant **)argptrs, argc, err);
 				} else {
 					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
 				}
