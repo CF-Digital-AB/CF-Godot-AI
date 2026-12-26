@@ -5840,6 +5840,11 @@
 		<constant name="ENV_TONE_MAPPER_AGX" value="4" enum="EnvironmentToneMapper">
 			Uses an adjustable film-like tonemapping curve and desaturates bright values for a more realistic appearance. Better than other tonemappers at maintaining the hue of colors as they become brighter. The slowest tonemapping option.
 		</constant>
+		<constant name="ENV_TONE_MAPPER_AGX_PUNCHY" value="100" enum="EnvironmentToneMapper">
+			A darker, more contrasted and more saturated variant of [constant ENV_TONE_MAPPER_AGX], based on the "Punchy" look of the original AgX. It can be adjusted with the same properties. Slightly slower than [constant ENV_TONE_MAPPER_AGX].
+			[b]Note:[/b] This is not the same as the "Punchy" look in Blender, which does not increase saturation.
+			[b]Note:[/b] This tonemapper is not available in official Godot builds.
+		</constant>
 		<constant name="ENV_SSR_ROUGHNESS_QUALITY_DISABLED" value="0" enum="EnvironmentSSRRoughnessQuality">
 			Lowest quality of roughness filter for screen-space reflections. Rough materials will not have blurrier screen-space reflections compared to smooth (non-rough) materials. This is the fastest option.
 		</constant>

@@ -688,6 +688,8 @@ enum EnvironmentToneMapper {
 	ENV_TONE_MAPPER_FILMIC,
 	ENV_TONE_MAPPER_ACES,
 	ENV_TONE_MAPPER_AGX,
+	// Not part of upstream Godot. Uses a high value so it does not collide with tonemappers that are added there.
+	ENV_TONE_MAPPER_AGX_PUNCHY = 100,
 };
 
 enum EnvironmentSSRRoughnessQuality {

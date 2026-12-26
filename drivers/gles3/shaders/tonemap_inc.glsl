@@ -112,11 +112,27 @@ vec3 allenwp_curve(vec3 x) {
 	return mix(s, t, lessThan(x, vec3(awp_crossover_point)));
 }
 
+// The "Punchy" look of the original AgX configuration: `power: 1.35, saturation: 1.4`.
+// Source: https://github.com/sobotka/AgX
+// Blender's current "Punchy" look only darkens the image. It does not increase saturation.
+// Input must be non-negative display linear Rec. 2020, before the outset is applied.
+vec3 agx_look_punchy(vec3 color) {
+	const float encoding_gamma = 2.2;
+
+	// The look is defined for values that are encoded for display.
+	color = pow(color, vec3(1.35 / encoding_gamma));
+
+	float luma = dot(color, vec3(0.2627, 0.6780, 0.0593)); // Rec. 2020 coefficients.
+	color = max(vec3(0.0), mix(vec3(luma), color, 1.4));
+
+	return min(vec3(1.0), pow(color, vec3(encoding_gamma)));
+}
+
 // This is an approximation and simplification of EaryChow's AgX implementation that is used by Blender.
 // This code is based off of the script that generates the AgX_Base_sRGB.cube LUT that Blender uses.
 // Source: https://github.com/EaryChow/AgX_LUT_Gen/blob/main/AgXBasesRGB.py
 // Colorspace transformation source: https://www.colour-science.org:8010/apps/rgb_colourspace_transformation_matrix
-vec3 tonemap_agx(vec3 color) {
+vec3 tonemap_agx(vec3 color, bool punchy) {
 	// Input color should be non-negative!
 	// Large negative values in one channel and large positive values in other
 	// channels can result in a colour that appears darker and more saturated than
@@ -160,6 +176,10 @@ vec3 tonemap_agx(vec3 color) {
 	// with very bright inputs.
 	color = min(vec3(output_max_value), color);
 
+	if (punchy) {
+		color = agx_look_punchy(color);
+	}
+
 	// Apply outset to make the result more chroma-laden and then go back to Rec. 709.
 	color = agx_outset_rec2020_to_rec709_matrix * color;
 
@@ -174,6 +194,7 @@ vec3 tonemap_agx(vec3 color) {
 #define TONEMAPPER_FILMIC 2
 #define TONEMAPPER_ACES 3
 #define TONEMAPPER_AGX 4
+#define TONEMAPPER_AGX_PUNCHY 100
 
 vec3 apply_tonemapping(vec3 color) { // inputs are LINEAR
 	if (tonemapper == TONEMAPPER_LINEAR) {
@@ -190,8 +211,8 @@ vec3 apply_tonemapping(vec3 color) { // inputs are LINEAR
 		return tonemap_filmic(color);
 	} else if (tonemapper == TONEMAPPER_ACES) {
 		return tonemap_aces(color);
-	} else { // TONEMAPPER_AGX
-		return tonemap_agx(color);
+	} else { // TONEMAPPER_AGX or TONEMAPPER_AGX_PUNCHY
+		return tonemap_agx(color, tonemapper == TONEMAPPER_AGX_PUNCHY);
 	}
 }
 

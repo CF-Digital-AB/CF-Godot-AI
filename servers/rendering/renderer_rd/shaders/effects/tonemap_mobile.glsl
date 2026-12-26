@@ -78,6 +78,7 @@ layout(constant_id = 14) const bool glow_mode_screen = false;
 layout(constant_id = 15) const bool glow_mode_softlight = false;
 layout(constant_id = 16) const bool glow_mode_replace = false;
 layout(constant_id = 17) const bool glow_mode_mix = false;
+layout(constant_id = 18) const bool tonemapper_agx_punchy = false;
 
 layout(push_constant, std430) uniform Params {
 	vec3 bcs;
@@ -183,11 +184,30 @@ vec3 allenwp_curve(vec3 x) {
 	return mix(s, t, lessThan(x, vec3(awp_crossover_point)));
 }
 
+// The "Punchy" look of the original AgX configuration: `power: 1.35, saturation: 1.4`.
+// Source: https://github.com/sobotka/AgX
+// Blender's current "Punchy" look only darkens the image. It does not increase saturation.
+// Input must be non-negative display linear Rec. 2020, before the outset is applied.
+vec3 agx_look_punchy(vec3 color, float output_max_value) {
+	const float encoding_gamma = 2.2;
+
+	// The look is defined for values that are encoded for display.
+	color = pow(color, vec3(1.0 / encoding_gamma));
+
+	// Values above 1.0 only exist with HDR output. Leave them as they are, the power would make them brighter.
+	color = mix(pow(color, vec3(1.35)), color, greaterThan(color, vec3(1.0)));
+
+	float luma = dot(color, vec3(0.2627, 0.6780, 0.0593)); // Rec. 2020 coefficients.
+	color = max(vec3(0.0), mix(vec3(luma), color, 1.4));
+
+	return min(vec3(output_max_value), pow(color, vec3(encoding_gamma)));
+}
+
 // This is an approximation and simplification of EaryChow's AgX implementation that is used by Blender.
 // This code is based off of the script that generates the AgX_Base_sRGB.cube LUT that Blender uses.
 // Source: https://github.com/EaryChow/AgX_LUT_Gen/blob/main/AgXBasesRGB.py
 // Colorspace transformation source: https://www.colour-science.org:8010/apps/rgb_colourspace_transformation_matrix
-vec3 tonemap_agx(vec3 color) {
+vec3 tonemap_agx(vec3 color, bool punchy) {
 	// Input color should be non-negative!
 	// Large negative values in one channel and large positive values in other
 	// channels can result in a colour that appears darker and more saturated than
@@ -229,6 +249,10 @@ vec3 tonemap_agx(vec3 color) {
 	// with very bright inputs.
 	color = min(vec3(params.output_max_value), color);
 
+	if (punchy) {
+		color = agx_look_punchy(color, params.output_max_value);
+	}
+
 	// Apply outset to make the result more chroma-laden and then go back to Rec. 709.
 	color = agx_outset_rec2020_to_rec709_matrix * color;
 
@@ -263,8 +287,8 @@ vec3 apply_tonemapping(vec3 color) { // inputs are LINEAR
 		return tonemap_filmic(color);
 	} else if (tonemapper_aces) {
 		return tonemap_aces(color);
-	} else { // tonemapper_agx
-		return tonemap_agx(color);
+	} else { // tonemapper_agx or tonemapper_agx_punchy
+		return tonemap_agx(color, tonemapper_agx_punchy);
 	}
 }
 

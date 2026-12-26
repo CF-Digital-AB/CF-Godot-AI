@@ -239,7 +239,7 @@ float RendererEnvironmentStorage::environment_get_white(RID p_env, bool p_limit_
 		// Filmic and ACES only support SDR; their white is stable regardless
 		// of output_max_value.
 		return MAX(1.0, env->white);
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
+	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX || env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX_PUNCHY) {
 		// AgX works best with a high white. 2.0 is the minimum required for
 		// good behavior with Mobile rendering method.
 		if (p_limit_agx_white) {
@@ -310,7 +310,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 		white *= exposure_bias;
 		float white_tonemapped = (white * (white + A) - B) / (white * (C * white + D) + E);
 		tonemap_parameters.white_tonemapped = white_tonemapped;
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
+	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX || env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX_PUNCHY) {
 		// Calculate allenwp tonemapping curve parameters on the CPU to improve shader performance.
 		// Source and details: https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/
 

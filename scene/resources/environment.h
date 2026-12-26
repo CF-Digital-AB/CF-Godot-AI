@@ -68,6 +68,7 @@ public:
 		TONE_MAPPER_FILMIC,
 		TONE_MAPPER_ACES,
 		TONE_MAPPER_AGX,
+		TONE_MAPPER_AGX_PUNCHY = 100, // See `RSE::ENV_TONE_MAPPER_AGX_PUNCHY`.
 	};
 
 	enum SDFGIYScale {
@@ -119,6 +120,7 @@ private:
 	float tonemap_agx_white = 16.29; // Default to Blender's AgX white.
 	float tonemap_agx_contrast = 1.25; // Default to approximately Blender's AgX contrast.
 	void _update_tonemap();
+	bool _is_tonemapper_agx() const { return tone_mapper == TONE_MAPPER_AGX || tone_mapper == TONE_MAPPER_AGX_PUNCHY; }
 
 	// SSR
 	bool ssr_enabled = false;
